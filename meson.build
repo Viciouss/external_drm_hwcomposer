@@ -15,6 +15,7 @@ src_common = files(
     'backend/BackendManager.cpp',
     'backend/Backend.cpp',
     'backend/BackendClient.cpp',
+    'backend/BackendExynos.cpp',
     'utils/fd.cpp',
 )
 

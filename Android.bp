@@ -99,6 +99,7 @@ filegroup {
 
         "backend/Backend.cpp",
         "backend/BackendClient.cpp",
+        "backend/BackendExynos.cpp",
         "backend/BackendManager.cpp",
 
         "hwc2_device/DrmHwcTwo.cpp",
