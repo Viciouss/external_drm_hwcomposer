@@ -166,17 +166,30 @@ static bool ReadUseOverlayProperty() {
   return strtol(use_overlay_planes_prop, nullptr, kStrtolBase) != 0;
 }
 
+/* Cursor planes are usually restricted in size, format or scaling capability.
+ * Devices that do support a fully-featured window can opt in to use them.
+ */
+static bool ReadUseCursorPlaneProperty() {
+  char use_cursor_plane_prop[PROPERTY_VALUE_MAX];
+  property_get("vendor.hwc.drm.use_cursor_plane", use_cursor_plane_prop, "0");
+  constexpr int kStrtolBase = 10;
+  return strtol(use_cursor_plane_prop, nullptr, kStrtolBase) != 0;
+}
+
 auto DrmDisplayPipeline::GetUsablePlanes()
     -> std::vector<std::shared_ptr<BindingOwner<DrmPlane>>> {
   std::vector<std::shared_ptr<BindingOwner<DrmPlane>>> planes;
   planes.emplace_back(primary_plane);
 
   const static bool kUseOverlayPlanes = ReadUseOverlayProperty();
+  const static bool kUseCursorPlane = ReadUseCursorPlaneProperty();
 
   if (kUseOverlayPlanes) {
     for (const auto &plane : device->GetPlanes()) {
       if (plane->IsCrtcSupported(*crtc->Get())) {
-        if (plane->GetType() == DRM_PLANE_TYPE_OVERLAY) {
+        const auto plane_type = plane->GetType();
+        if (plane_type == DRM_PLANE_TYPE_OVERLAY ||
+            (kUseCursorPlane && plane_type == DRM_PLANE_TYPE_CURSOR)) {
           auto op = plane->BindPipeline(this, true);
           if (op) {
             planes.emplace_back(op);
