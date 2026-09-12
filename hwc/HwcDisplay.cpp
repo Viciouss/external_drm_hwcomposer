@@ -19,6 +19,7 @@
 #include "HwcDisplay.h"
 
 #include <cinttypes>
+#include <cstddef>
 #include <cstdint>
 #include <sstream>
 
@@ -60,6 +61,8 @@ namespace {
 
 constexpr auto kFlatteningTimeout = 1s;
 constexpr auto kHdcpRetryTimeout = 1s;
+
+constexpr size_t kSteadyStateSolidColorBuffers = 2;
 
 bool float_equals(float a, float b) {
   const float epsilon = 0.001F;
@@ -165,6 +168,56 @@ auto HwcDisplay::GetCurrentConfig() const -> const HwcDisplayConfig * {
 
 auto HwcDisplay::GetLastRequestedConfig() const -> const HwcDisplayConfig * {
   return GetConfig(staged_mode_config_id_.value_or(configs_.active_config_id));
+}
+
+auto HwcDisplay::GetSolidColorBuffer(uint32_t width, uint32_t height,
+                                     uint32_t xrgb)
+    -> std::shared_ptr<DrmSolidColorBuffer> {
+  if (IsInHeadlessMode()) {
+    return {};
+  }
+
+  for (auto it = solid_color_buffers_.begin();
+       it != solid_color_buffers_.end(); ++it) {
+    if ((*it)->Matches(width, height, xrgb)) {
+      auto buf = *it;
+      solid_color_buffers_.erase(it);
+      solid_color_buffers_.insert(solid_color_buffers_.begin(), buf);
+      return buf;
+    }
+  }
+
+  auto buf = DrmSolidColorBuffer::CreateInstance(*pipeline_, width, height,
+                                                 xrgb);
+  if (!buf) {
+    return {};
+  }
+
+  solid_color_buffers_.insert(solid_color_buffers_.begin(), buf);
+
+  if (solid_color_buffers_.size() > kSteadyStateSolidColorBuffers) {
+    ALOGI(
+        "SolidColor buffer cache holding %zu distinct buffers (over the "
+        "steady-state size of %zu) for display %d",
+        solid_color_buffers_.size(), kSteadyStateSolidColorBuffers,
+        int(handle_));
+  }
+
+  PruneSolidColorBufferCache();
+
+  return buf;
+}
+
+void HwcDisplay::PruneSolidColorBufferCache() {
+  for (size_t i = solid_color_buffers_.size();
+       i > 0 && solid_color_buffers_.size() > kSteadyStateSolidColorBuffers;
+       --i) {
+    size_t index = i - 1;
+    if (solid_color_buffers_[index]->GetFb().use_count() == 1) {
+      solid_color_buffers_.erase(solid_color_buffers_.begin() +
+                                 static_cast<ptrdiff_t>(index));
+    }
+  }
 }
 
 const HwcDisplayConfig *HwcDisplay::GetNextConfig() const {
@@ -680,6 +733,7 @@ void HwcDisplay::Deinit() {
     flatcon_.reset();
     hdcpcon_.reset();
     backlight_controller_.reset();
+    solid_color_buffers_.clear();
   }
 
   if (vsync_worker_) {
@@ -1127,6 +1181,7 @@ HwcDisplay::CreateLayerToPlaneJoiningPlan(
                                : CompositionType::kInvalid;
     switch (type) {
       case CompositionType::kDevice:
+      case CompositionType::kSolidColor:
         z_map.emplace(layer.GetZOrder(), &layer);
         break;
       case CompositionType::kCursor:
@@ -1147,9 +1202,6 @@ HwcDisplay::CreateLayerToPlaneJoiningPlan(
         // are not visible, their absence should not have an impact on the
         // correctness of the displayed frame.
         break;
-      case CompositionType::kSolidColor:
-        // Skip solid color layers
-        continue;
       case CompositionType::kInvalid:
         ALOGE("Invalid layer type: %d", static_cast<int>(type));
         continue;

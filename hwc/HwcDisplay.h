@@ -22,6 +22,7 @@
 #include "compositor/DisplayInfo.h"
 #include "compositor/ICompositorDisplay.h"
 #include "compositor/LayerData.h"
+#include "drm/DrmSolidColorBuffer.h"
 #include "drm/drm_mode.h"
 #include "hwc/HwcDisplayConfigs.h"
 #include "hwc/HwcLayer.h"
@@ -287,6 +288,11 @@ class HwcDisplay : public ICompositorDisplay {
   // Enable or disable the display.
   HwcDisplay::Error SetPowerMode(PowerMode mode);
 
+  // Returns a cached solid-colour scanout buffer matching the given
+  // dimensions and colour, creating (and caching) a new one if needed.
+  auto GetSolidColorBuffer(uint32_t width, uint32_t height, uint32_t xrgb)
+      -> std::shared_ptr<DrmSolidColorBuffer>;
+
  private:
   bool IsDozeSupported() const;
   bool IsDozeSuspendSupported() const;
@@ -347,6 +353,10 @@ class HwcDisplay : public ICompositorDisplay {
   void LogModesOnHotplug();
   void LogConfigResult(bool blocking, bool success) const;
 
+  // Evicts idle (no longer displayed) entries from solid_color_buffers_ once
+  // there are more than a couple of them; never evicts one still in use.
+  void PruneSolidColorBufferCache();
+
   HwcDisplayConfigs configs_;
 
   DrmHwc *const hwc_;
@@ -398,6 +408,9 @@ class HwcDisplay : public ICompositorDisplay {
   std::unique_ptr<DisplayConfigurationResultReporter> config_result_reporter_;
 
   std::unique_ptr<BacklightController> backlight_controller_;
+
+  // Most recently used first.
+  std::vector<std::shared_ptr<DrmSolidColorBuffer>> solid_color_buffers_;
 };
 
 }  // namespace android::drm_hwcomposer

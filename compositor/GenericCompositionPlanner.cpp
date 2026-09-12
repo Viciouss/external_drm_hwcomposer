@@ -166,7 +166,9 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
 bool GenericCompositionPlanner::HardwareSupportsLayerType(
     CompositionType comp_type) {
   return comp_type == CompositionType::kDevice ||
-         comp_type == CompositionType::kCursor;
+         comp_type == CompositionType::kCursor ||
+         (comp_type == CompositionType::kSolidColor &&
+          Properties::UseSolidColorPlanes());
 }
 
 uint32_t GenericCompositionPlanner::CalcPixOps(
@@ -191,6 +193,9 @@ auto GenericCompositionPlanner::GetCompositionTypes(
     } else if (use_cursor_plane &&
                layers[z_order]->GetSfType() == CompositionType::kCursor) {
       composition_types[layers[z_order]] = CompositionType::kCursor;
+    } else if (layers[z_order]->GetSfType() == CompositionType::kSolidColor) {
+      // Reporting kDevice for a SolidColor layer would be a type change.
+      composition_types[layers[z_order]] = CompositionType::kSolidColor;
     } else {
       composition_types[layers[z_order]] = CompositionType::kDevice;
     }

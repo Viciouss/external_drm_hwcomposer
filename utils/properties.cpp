@@ -128,6 +128,10 @@ auto Properties::MinPlaneWidth() -> int {
   return property_get_int32("vendor.hwc.drm.min_plane_width", 0);
 }
 
+auto Properties::UseSolidColorPlanes() -> bool {
+  return (property_get_bool("vendor.hwc.drm.solid_color_planes", 0) != 0);
+}
+
 auto Properties::EnableVirtualDisplay() -> bool {
   return (property_get_bool("vendor.hwc.drm.enable_virtual_display", 0) != 0);
 }

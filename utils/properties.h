@@ -42,6 +42,10 @@ class Properties {
    * Default: 0 (disabled).
    */
   static auto MinPlaneWidth() -> int;
+
+  /* SolidColor layers are scanned out from a filled buffer on a plane,
+   * instead of always falling back to client composition. */
+  static auto UseSolidColorPlanes() -> bool;
   static auto EnableVirtualDisplay() -> bool;
   static auto GetCtmHandling() -> CtmHandling;
   static auto GetBackendOverride() -> std::string;

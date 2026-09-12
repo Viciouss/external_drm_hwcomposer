@@ -11,6 +11,7 @@ src_common += files(
     'DrmMode.cpp',
     'DrmPlane.cpp',
     'DrmProperty.cpp',
+    'DrmSolidColorBuffer.cpp',
     'ResourceManager.cpp',
     'UEventListener.cpp',
     'VSyncWorker.cpp',

@@ -19,6 +19,7 @@
 
 #include "ComposerClient.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <memory>
@@ -27,6 +28,7 @@
 
 #include <aidl/android/hardware/graphics/common/Transform.h>
 #include <aidl/android/hardware/graphics/composer3/ClientTarget.h>
+#include <aidl/android/hardware/graphics/composer3/Color.h>
 #include <aidl/android/hardware/graphics/composer3/Composition.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayRequest.h>
 #include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
@@ -75,6 +77,7 @@ using ::android::drm_hwcomposer::HwcLayer;
 using ::android::drm_hwcomposer::IRect;
 using ::android::drm_hwcomposer::LayerTransform;
 using ::android::drm_hwcomposer::PanelOrientation;
+using ::android::drm_hwcomposer::Properties;
 using ::android::drm_hwcomposer::SrcRectInfo;
 using ::android::drm_hwcomposer::StatsPoller;
 using ::android::drm_hwcomposer::TransferFunction;
@@ -358,6 +361,21 @@ std::optional<DstRectInfo> AidlToDstRect(
   return DstRectInfo{.i_rect = i_rect};
 }
 
+// Converts a [0, 1] float colour channel to an 8-bit one, clamping to guard
+// against out-of-range input.
+uint32_t AidlColorChannelToByte(float channel) {
+  return static_cast<uint32_t>(
+      std::lround(std::clamp(channel, 0.0F, 1.0F) * 255.0F));
+}
+
+// The layer alpha is applied separately through the plane alpha property, so
+// only the RGB channels are baked into the buffer.
+uint32_t AidlColorToXrgb(const Color& color) {
+  return (AidlColorChannelToByte(color.r) << 16U) |
+         (AidlColorChannelToByte(color.g) << 8U) |
+         AidlColorChannelToByte(color.b);
+}
+
 std::optional<SrcRectInfo> AidlToSrcRect(
     const std::optional<common::FRect>& rect) {
   if (!rect) {
@@ -627,6 +645,27 @@ void ComposerClient::DispatchLayerCommand(int64_t display_handle,
     }
 
     properties.buffer = lp;
+  } else if (command.color && Properties::UseSolidColorPlanes()) {
+    int width = 0;
+    int height = 0;
+    if (command.displayFrame) {
+      width = command.displayFrame->right - command.displayFrame->left;
+      height = command.displayFrame->bottom - command.displayFrame->top;
+    }
+    if (width > 0 && height > 0) {
+      auto solid_color_buffer = display
+                                    ->GetSolidColorBuffer(uint32_t(width),
+                                                          uint32_t(height),
+                                                          AidlColorToXrgb(
+                                                              *command.color));
+      if (solid_color_buffer) {
+        properties.buffer = HwcLayer::Buffer{
+            .bi = solid_color_buffer->GetBufferInfo(),
+            .fb = solid_color_buffer->GetFb(),
+            .fence = {},
+        };
+      }
+    }
   }
 
   properties.blend_mode = AidlToBlendMode(command.blendMode);
@@ -656,7 +695,6 @@ void ComposerClient::DispatchLayerCommand(int64_t display_handle,
   // TODO: Per-frame metadata.
   // TODO: Layer color transform.
   // TODO: Layer cursor position.
-  // TODO: Layer color.
 }
 
 // NOLINTBEGIN(readability-function-cognitive-complexity)
