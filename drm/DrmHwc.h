@@ -47,9 +47,6 @@ class DrmHwc : public PipelineToFrontendBindingInterface, public StatsProvider {
   virtual void SendRefreshEventToClient(DisplayHandle display_handle) = 0;
   virtual void SendHotplugEventToClient(DisplayHandle display_handle,
                                         enum DisplayStatus display_status) = 0;
-  virtual void SendHdcpLevelsChangedEventToClient(
-      DisplayHandle display_handle,
-      std::optional<enum HdcpContentType> current_hdcp_level) = 0;
 
   // StatsProvider:
   auto PullCompositionStats()

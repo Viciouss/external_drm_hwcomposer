@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <vector>
+
 #if HAS_LIBDISPLAY_INFO
 extern "C" {
 #include <libdisplay-info/edid.h>

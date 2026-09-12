@@ -706,10 +706,10 @@ bool HwcDisplay::Init() {
     if (IsHdcpPropertyPresent()) {
       ALOGI("HDCP properties found on display %d", int(handle_));
       auto hdcpconcbks = (struct HdcpConCallbacks){
-          .notify_hdcp_status =
-              [this](std::optional<HdcpContentType> level) {
-                hwc_->SendHdcpLevelsChangedEventToClient(handle_, level);
-              },
+          // This frontend's AIDL interface predates
+          // IComposerCallback::onHdcpLevelsChanged, so there is no client to
+          // notify of HDCP level changes.
+          .notify_hdcp_status = [](std::optional<HdcpContentType> /*level*/) {},
           .trigger_retry_frame =
               [this]() { hwc_->SendRefreshEventToClient(handle_); }};
       hdcpcon_ = std::make_unique<HdcpController>(&GetPipe(), hdcpconcbks,

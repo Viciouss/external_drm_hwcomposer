@@ -30,8 +30,6 @@
 #include <aidl/android/hardware/graphics/composer3/Composition.h>
 #include <aidl/android/hardware/graphics/composer3/DisplayRequest.h>
 #include <aidl/android/hardware/graphics/composer3/IComposerClient.h>
-#include <aidl/android/hardware/graphics/composer3/Luts.h>
-#include <aidl/android/hardware/graphics/composer3/OutputType.h>
 #include <aidl/android/hardware/graphics/composer3/PowerMode.h>
 #include <aidl/android/hardware/graphics/composer3/PresentOrValidate.h>
 #include <aidl/android/hardware/graphics/composer3/RenderIntent.h>
@@ -80,11 +78,6 @@ using ::android::drm_hwcomposer::PanelOrientation;
 using ::android::drm_hwcomposer::SrcRectInfo;
 using ::android::drm_hwcomposer::StatsPoller;
 using ::android::drm_hwcomposer::TransferFunction;
-
-using HwcOutputType = ::android::drm_hwcomposer::OutputType;
-#if __ANDROID_API__ >= 36
-using AidlOutputType = aidl::android::hardware::graphics::composer3::OutputType;
-#endif
 
 namespace aidl::android::hardware::graphics::composer3::impl {
 namespace {
@@ -324,23 +317,6 @@ std::optional<CompositionType> AidlToCompositionType(
   }
 }
 
-#if __ANDROID_API__ >= 36
-AidlOutputType OutputTypeToAidl(const HwcOutputType output_type) {
-  switch (output_type) {
-    case HwcOutputType::kSystem:
-      return AidlOutputType::SYSTEM;
-    case HwcOutputType::kSdr:
-      return AidlOutputType::SDR;
-    case HwcOutputType::kHdr10:
-      return AidlOutputType::HDR10;
-    case HwcOutputType::kInvalid:
-      [[fallthrough]];
-    default:
-      return AidlOutputType::INVALID;
-  }
-}
-#endif
-
 DisplayConfiguration HwcDisplayConfigToAidlConfiguration(
     int32_t width, int32_t height, const HwcDisplayConfig& config) {
   DisplayConfiguration aidl_configuration =
@@ -348,12 +324,7 @@ DisplayConfiguration HwcDisplayConfigToAidlConfiguration(
        .width = config.mode.GetRawMode().hdisplay,
        .height = config.mode.GetRawMode().vdisplay,
        .configGroup = static_cast<int32_t>(config.group_id),
-       .vsyncPeriod = config.mode.GetVSyncPeriodNs(),
-       .hdrOutputType = static_cast<OutputType>(config.output_type)};
-
-#if __ANDROID_API__ >= 36
-  aidl_configuration.hdrOutputType = OutputTypeToAidl(config.output_type);
-#endif
+       .vsyncPeriod = config.mode.GetVSyncPeriodNs()};
 
   if (width > 0) {
     static const float kMmPerInch = 25.4;
@@ -610,13 +581,6 @@ void ComposerClient::DispatchLayerCommand(int64_t display_handle,
     return;
   }
 
-  if (command.luts) {
-    ALOGI("setLayerLuts unsupported: display=%lld layer=%lld",
-          (long long)display_handle, (long long)command.layer);
-    cmd_result_writer_->AddError(hwc3::Error::kUnsupported);
-    return;
-  }
-
   // If the requested composition type is not supported, the HWC should return
   // an error and not process any further commands.
   if (!IsSupportedCompositionType(command.composition)) {
@@ -687,9 +651,6 @@ void ComposerClient::DispatchLayerCommand(int64_t display_handle,
   if (command.sidebandStream) {
     cmd_result_writer_->AddError(hwc3::Error::kUnsupported);
   }
-  if (command.luts) {
-    cmd_result_writer_->AddError(hwc3::Error::kUnsupported);
-  }
   // TODO: Blocking region handling missing.
   // TODO: Layer visible region.
   // TODO: Per-frame metadata.
@@ -707,42 +668,6 @@ void ComposerClient::ExecuteDisplayCommand(const DisplayCommand& command) {
   if (display == nullptr) {
     cmd_result_writer_->AddError(hwc3::Error::kBadDisplay);
     return;
-  }
-
-  if (command.activeConfig) {
-    ::android::drm_hwcomposer::QueuedConfigTiming unusedTiming;
-    HwcDisplay::ConfigError
-        error = display->QueueConfig(command.activeConfig->configId,
-                                     ::android::drm_hwcomposer::
-                                         ResourceManager::GetTimeMonotonicNs(),
-                                     &unusedTiming);
-    if (error == HwcDisplay::kSeamlessNotAllowed) {
-      ALOGE_IF(command.activeConfig->seamlessRequired,
-               "Seamless modeset not possible with requested config=%d. "
-               "Falling "
-               "back to a blocking full modeset.",
-               command.activeConfig->configId);
-
-      error = display->SetConfig(command.activeConfig->configId);
-    }
-    if (error != HwcDisplay::ConfigError::kNone) {
-      ALOGE("Invalid desired mode: %d", static_cast<int32_t>(error));
-      switch (error) {
-        case HwcDisplay::ConfigError::kBadConfig:
-          cmd_result_writer_->AddError(hwc3::Error::kBadConfig);
-          break;
-        case HwcDisplay::ConfigError::kSeamlessNotAllowed:
-          cmd_result_writer_->AddError(hwc3::Error::kSeamlessNotAllowed);
-          break;
-        case HwcDisplay::ConfigError::kSeamlessNotPossible:
-          cmd_result_writer_->AddError(hwc3::Error::kSeamlessNotPossible);
-          break;
-        default:
-          cmd_result_writer_->AddError(hwc3::Error::kBadConfig);
-          break;
-      }
-      return;
-    }
   }
 
   hwc3::Error error = ValidateColorTransformMatrix(
@@ -1605,56 +1530,6 @@ ndk::ScopedAStatus ComposerClient::notifyExpectedPresent(
     int32_t /*frame_interval_ns*/) {
   return ToBinderStatus(hwc3::Error::kUnsupported);
 }
-
-#if __ANDROID_API__ >= 36
-
-ndk::ScopedAStatus ComposerClient::startHdcpNegotiation(
-    int64_t display_handle, const drm::HdcpLevels& levels) {
-  ndk::ScopedAStatus status;
-  HwcDisplay* display = GetDisplay(display_handle);
-  if (display == nullptr) {
-    status = ToBinderStatus(hwc3::Error::kBadDisplay);
-  } else {
-    status = ToBinderStatus(hwc3::Error::kBadParameter);
-    // Client can only request lazy HDCP activation/start
-    // TODO: Add HDCP terminate/stop request once client handles it
-    if (levels.connectedLevel != drm::HdcpLevel::HDCP_NONE &&
-        levels.connectedLevel != drm::HdcpLevel::HDCP_UNKNOWN) {
-      ALOGI("Requested to start HDCP for connected level : %d",
-            static_cast<int>(levels.connectedLevel));
-      if (display->StartHdcp()) {
-        status = ndk::ScopedAStatus::ok();
-      } else {
-        status = ToBinderStatus(hwc3::Error::kUnsupported);
-      }
-    }
-  }
-
-  if (!status.isOk()) {
-    // async call must report error via callback
-    hwc_->NotifyHdcpErrorToClient(display_handle);
-  }
-
-  return status;
-}
-
-ndk::ScopedAStatus ComposerClient::getMaxLayerPictureProfiles(int64_t /* display */,
-                                                              int32_t* /* max_profiles */) {
-  return ToBinderStatus(hwc3::Error::kUnsupported);
-}
-
-ndk::ScopedAStatus ComposerClient::getLuts(int64_t /* display */,
-                                           const std::vector<Buffer>& /* buffers */,
-                                           std::vector<Luts>* /* out_luts */) {
-  return ToBinderStatus(hwc3::Error::kUnsupported);
-}
-
-ndk::ScopedAStatus ComposerClient::getDisplayKnownVsyncSample(
-    int64_t /* display */, VsyncSample* /* sample */) {
-  return ToBinderStatus(hwc3::Error::kUnsupported);
-}
-
-#endif
 
 std::string ComposerClient::Dump() {
   return hwc_->DumpState();

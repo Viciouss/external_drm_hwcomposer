@@ -20,6 +20,7 @@
 #include <map>
 #include <optional>
 #include <tuple>
+#include <vector>
 
 #include "drm/DrmUnique.h"
 #include "utils/fd.h"

@@ -53,13 +53,6 @@ class DrmHwcThree : public ::android::drm_hwcomposer::DrmHwc {
   void SendHotplugEventToClient(
       ::android::drm_hwcomposer::DisplayHandle display_handle,
       DrmHwc::DisplayStatus display_status) override;
-  void SendHdcpLevelsChangedEventToClient(
-      ::android::drm_hwcomposer::DisplayHandle display_handle,
-      std::optional<enum ::android::drm_hwcomposer::HdcpContentType>
-          current_hdcp_level) override;
-
-  void NotifyHdcpErrorToClient(
-      ::android::drm_hwcomposer::DisplayHandle display_handle);
 
   static auto GetHwc3Display(::android::drm_hwcomposer::HwcDisplay& display)
       -> std::shared_ptr<Hwc3Display>;

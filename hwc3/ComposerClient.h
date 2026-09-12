@@ -23,7 +23,6 @@
 
 #include "hwc/HwcLayer.h"
 
-using AidlHdcpLevels = aidl::android::hardware::drm::HdcpLevels;
 using AidlPixelFormat = aidl::android::hardware::graphics::common::PixelFormat;
 using AidlNativeHandle = aidl::android::hardware::common::NativeHandle;
 
@@ -152,17 +151,6 @@ class ComposerClient : public BnComposerClient {
   ndk::ScopedAStatus notifyExpectedPresent(
       int64_t display, const ClockMonotonicTimestamp& expected_present_time,
       int32_t frame_interval_ns) override;
-
-#if __ANDROID_API__ >= 36
-  ndk::ScopedAStatus startHdcpNegotiation(
-      int64_t display, const drm::HdcpLevels& levels) override;
-  ndk::ScopedAStatus getMaxLayerPictureProfiles(int64_t display,
-                                                int32_t* max_profiles) override;
-  ndk::ScopedAStatus getLuts(int64_t display,
-                             const std::vector<Buffer>& buffers,
-                             std::vector<Luts>* out_luts) override;
-  ndk::ScopedAStatus getDisplayKnownVsyncSample(int64_t display, VsyncSample* sample) override;
-#endif
 
  protected:
   ::ndk::SpAIBinder createBinder() override;
