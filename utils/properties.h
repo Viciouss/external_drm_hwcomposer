@@ -32,6 +32,16 @@ class Properties {
   static auto InternalDisplayNames() -> std::string;
   static auto UseOverlayPlanes() -> bool;
   static auto ScaleWithGpu() -> bool;
+
+  /**
+   * Minimum layer display-frame width, in pixels, allowed onto a plane.
+   * Some SOCs (e.g. Exynos FIMD) scan a plane out with a fixed DMA burst
+   * length; once the visible width drops below a single burst, output can
+   * get corrupted or the DMA engine can take the display block down with
+   * it. Layers narrower than this fall back to client composition.
+   * Default: 0 (disabled).
+   */
+  static auto MinPlaneWidth() -> int;
   static auto EnableVirtualDisplay() -> bool;
   static auto GetCtmHandling() -> CtmHandling;
   static auto GetBackendOverride() -> std::string;

@@ -24,6 +24,7 @@
 #include "drm/DrmPlane.h"
 #include "hwc/HwcLayer.h"
 #include "utils/log.h"
+#include "utils/properties.h"
 
 namespace android::drm_hwcomposer {
 
@@ -146,6 +147,16 @@ std::tuple<size_t, size_t> GenericCompositionPlanner::GetClientLayers(
 
 bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
                                               const HwcLayer* layer) {
+  const int min_plane_width = Properties::MinPlaneWidth();
+  if (min_plane_width > 0) {
+    const auto& i_rect = layer->GetLayerData().pi.display_frame.i_rect;
+    /* nullopt means the whole display, which is never narrower than the
+     * burst minimum. */
+    if (i_rect && i_rect->Width() < min_plane_width) {
+      return true;
+    }
+  }
+
   return !HardwareSupportsLayerType(layer->GetSfType()) ||
          !layer->IsLayerUsableAsDevice() || display->CtmByGpu() ||
          (layer->GetLayerData().pi.RequireScalingOrPhasing() &&

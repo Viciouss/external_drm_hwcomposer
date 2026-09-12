@@ -124,6 +124,10 @@ auto Properties::ScaleWithGpu() -> bool {
   return (property_get_bool("vendor.hwc.drm.scale_with_gpu", 0) != 0);
 }
 
+auto Properties::MinPlaneWidth() -> int {
+  return property_get_int32("vendor.hwc.drm.min_plane_width", 0);
+}
+
 auto Properties::EnableVirtualDisplay() -> bool {
   return (property_get_bool("vendor.hwc.drm.enable_virtual_display", 0) != 0);
 }
