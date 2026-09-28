@@ -90,51 +90,59 @@ auto DrmSolidColorBuffer::CreateInstance(DrmDisplayPipeline &pipe,
     return {};
   }
 
-  std::shared_ptr<DrmSolidColorBuffer> buf;
-  if (FillDumbBuffer(fd, dumb, xrgb)) {
-    int prime_fd = -1;
-    if (drmPrimeHandleToFD(fd, dumb.handle, DRM_CLOEXEC | DRM_RDWR,
-                           &prime_fd) == 0) {
-      auto dumb_buffer_fd = std::make_shared<DumbBufferFd>();
-      dumb_buffer_fd->fd = MakeSharedFd(prime_fd);
-
-      // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): private constructor.
-      buf = std::shared_ptr<DrmSolidColorBuffer>(new DrmSolidColorBuffer());
-      buf->width_ = width;
-      buf->height_ = height;
-      buf->xrgb_ = xrgb;
-
-      auto &bi = buf->bi_;
-      bi.width = width;
-      bi.height = height;
-      bi.format = DRM_FORMAT_XRGB8888;
-      bi.pitches[0] = dumb.pitch;
-      for (auto &pfd : bi.prime_fds) {
-        pfd = -1;
-      }
-      bi.prime_fds[0] = prime_fd;
-      bi.modifiers[0] = DRM_FORMAT_MOD_NONE;
-      bi.color_encoding = BufferColorEncoding::kUndefined;
-      bi.sample_range = BufferSampleRange::kUndefined;
-      bi.blend_mode = BufferBlendMode::kNone;
-      bi.fds_shared = dumb_buffer_fd;
-
-      buf->fb_ = pipe.importer->GetOrCreateFbId(&bi);
-      if (!buf->fb_) {
-        ALOGE("Failed to create FB for %ux%u solid colour buffer", width,
-              height);
-        buf.reset();
-      }
-    } else {
-      ALOGE("Failed to export dumb buffer as FD errno=%d", errno);
-    }
-  } else {
+  int prime_fd = -1;
+  if (!FillDumbBuffer(fd, dumb, xrgb)) {
     ALOGE("Failed to fill %ux%u dumb buffer", width, height);
+  } else if (drmPrimeHandleToFD(fd, dumb.handle, DRM_CLOEXEC | DRM_RDWR,
+                                &prime_fd) != 0) {
+    ALOGE("Failed to export dumb buffer as FD errno=%d", errno);
+    prime_fd = -1;
   }
 
+  /* Drop the dumb handle before importing, like CreateBufferForModeset. On
+   * the same DRM fd the import would return this very handle without taking
+   * a reference, so destroying it afterwards would free a handle number the
+   * importer's FB cache is keyed on. The next imported buffer would then get
+   * that number and be handed this FB, and the FB's own GEM_CLOSE would close
+   * the other buffer's handle. The prime fd keeps the object alive.
+   */
   struct drm_mode_destroy_dumb destroy {};
   destroy.handle = dumb.handle;
   drmIoctl(fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy);
+
+  if (prime_fd < 0) {
+    return {};
+  }
+
+  auto dumb_buffer_fd = std::make_shared<DumbBufferFd>();
+  dumb_buffer_fd->fd = MakeSharedFd(prime_fd);
+
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): private constructor.
+  auto buf = std::shared_ptr<DrmSolidColorBuffer>(new DrmSolidColorBuffer());
+  buf->width_ = width;
+  buf->height_ = height;
+  buf->xrgb_ = xrgb;
+
+  auto &bi = buf->bi_;
+  bi.width = width;
+  bi.height = height;
+  bi.format = DRM_FORMAT_XRGB8888;
+  bi.pitches[0] = dumb.pitch;
+  for (auto &pfd : bi.prime_fds) {
+    pfd = -1;
+  }
+  bi.prime_fds[0] = prime_fd;
+  bi.modifiers[0] = DRM_FORMAT_MOD_NONE;
+  bi.color_encoding = BufferColorEncoding::kUndefined;
+  bi.sample_range = BufferSampleRange::kUndefined;
+  bi.blend_mode = BufferBlendMode::kNone;
+  bi.fds_shared = dumb_buffer_fd;
+
+  buf->fb_ = pipe.importer->GetOrCreateFbId(&bi);
+  if (!buf->fb_) {
+    ALOGE("Failed to create FB for %ux%u solid colour buffer", width, height);
+    buf.reset();
+  }
 
   return buf;
 }
