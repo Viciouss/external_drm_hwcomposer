@@ -1236,8 +1236,14 @@ HwcDisplay::CreateLayerToPlaneJoiningPlan(
   auto composition = LayerToPlaneJoiningPlan::
       CreateLayerToPlaneJoiningPlan(GetPipe(), std::move(composition_layers),
                                     cursor_layer);
-  if (composition) {
-    composition->client_z_order = client_z_order;
+  if (composition && client_z_order.has_value()) {
+    // CreateFrameUpdateCommit() indexes the plan with this, so store the
+    // client layer's position in the plan, not its SurfaceFlinger z-order.
+    // They differ whenever occluded or skipped layers sit below the client
+    // layer, and the z-order then points at a device layer's entry or past
+    // the end of the plan.
+    composition->client_z_order = static_cast<int>(
+        std::distance(z_map.begin(), z_map.find(client_z_order.value())));
   }
   return composition;
 }
