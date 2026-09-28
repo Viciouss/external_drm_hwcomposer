@@ -376,6 +376,34 @@ uint32_t AidlColorToXrgb(const Color& color) {
          AidlColorChannelToByte(color.b);
 }
 
+// Backs a SolidColor layer with a filled buffer the size of its display frame.
+// SurfaceFlinger sends colour, display frame and source crop only when they
+// change, so this runs on any of them. The source crop SurfaceFlinger sends
+// describes the layer bounds (e.g. the whole display for a mirrored display's
+// background), not this buffer, so the whole buffer is scanned out instead.
+void UpdateSolidColorBuffer(HwcDisplay& display, HwcLayer& layer) {
+  const auto& frame = layer.GetLayerData().pi.display_frame.i_rect;
+  if (!frame || frame->Width() <= 0 || frame->Height() <= 0) {
+    return;
+  }
+
+  auto solid_color_buffer = display.GetSolidColorBuffer(
+      uint32_t(frame->Width()), uint32_t(frame->Height()),
+      *layer.GetSolidColorXrgb());
+  if (!solid_color_buffer) {
+    return;
+  }
+
+  HwcLayer::LayerProperties properties;
+  properties.buffer = HwcLayer::Buffer{
+      .bi = solid_color_buffer->GetBufferInfo(),
+      .fb = solid_color_buffer->GetFb(),
+      .fence = {},
+  };
+  properties.source_crop = SrcRectInfo{};
+  layer.SetLayerProperties(properties);
+}
+
 std::optional<SrcRectInfo> AidlToSrcRect(
     const std::optional<common::FRect>& rect) {
   if (!rect) {
@@ -645,27 +673,9 @@ void ComposerClient::DispatchLayerCommand(int64_t display_handle,
     }
 
     properties.buffer = lp;
+    layer->SetSolidColorXrgb(std::nullopt);
   } else if (command.color && Properties::UseSolidColorPlanes()) {
-    int width = 0;
-    int height = 0;
-    if (command.displayFrame) {
-      width = command.displayFrame->right - command.displayFrame->left;
-      height = command.displayFrame->bottom - command.displayFrame->top;
-    }
-    if (width > 0 && height > 0) {
-      auto solid_color_buffer = display
-                                    ->GetSolidColorBuffer(uint32_t(width),
-                                                          uint32_t(height),
-                                                          AidlColorToXrgb(
-                                                              *command.color));
-      if (solid_color_buffer) {
-        properties.buffer = HwcLayer::Buffer{
-            .bi = solid_color_buffer->GetBufferInfo(),
-            .fb = solid_color_buffer->GetFb(),
-            .fence = {},
-        };
-      }
-    }
+    layer->SetSolidColorXrgb(AidlColorToXrgb(*command.color));
   }
 
   properties.blend_mode = AidlToBlendMode(command.blendMode);
@@ -682,6 +692,11 @@ void ComposerClient::DispatchLayerCommand(int64_t display_handle,
   properties.damage = AidlToDamage(command.damage);
 
   layer->SetLayerProperties(properties);
+
+  if (layer->GetSolidColorXrgb() &&
+      (command.color || command.displayFrame || command.sourceCrop)) {
+    UpdateSolidColorBuffer(*display, *layer);
+  }
 
   // Some unsupported functionality returns kUnsupported, and others
   // are just a no-op.

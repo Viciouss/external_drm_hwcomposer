@@ -99,6 +99,16 @@ class HwcLayer {
 
   void SetLayerProperties(const LayerProperties &layer_properties);
 
+  // XRGB colour of a SolidColor layer backed by a filled buffer, nullopt for
+  // layers with a client buffer.
+  auto GetSolidColorXrgb() const {
+    return solid_color_xrgb_;
+  }
+
+  void SetSolidColorXrgb(std::optional<uint32_t> xrgb) {
+    solid_color_xrgb_ = xrgb;
+  }
+
   auto GetFrontendPrivateData() -> std::shared_ptr<FrontendLayerBase> {
     return frontend_private_data_;
   }
@@ -136,6 +146,8 @@ class HwcLayer {
   TransferFunction transfer_func_{};
 
   bool prior_buffer_scanout_flag_{};
+
+  std::optional<uint32_t> solid_color_xrgb_;
 
   ICompositorDisplay *const parent_;
 
