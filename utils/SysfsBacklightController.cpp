@@ -16,6 +16,7 @@
 
 #include "SysfsBacklightController.h"
 
+#include <algorithm>
 #include <limits>
 #include <linux/fb.h>
 #include <set>
@@ -179,7 +180,8 @@ auto SysfsBacklightController::SetBrightness(std::optional<float> brightness)
 
   float val = hw_handles_encoding_ ? *brightness : HlgOetf(*brightness);
 
-  int normalized = static_cast<int>(max_ * val);
+  // dim can potentially reduce this to 0 which turns off the screen, so keep it at 1
+  int normalized = std::max(static_cast<int>(max_ * val), 1);
   ALOGV("Set brightness to %f (signal=%f/value=%d)", *brightness, val,
         normalized);
   std::string brightness_path(sysfs_path_);
