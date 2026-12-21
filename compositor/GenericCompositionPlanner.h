@@ -48,6 +48,13 @@ class GenericCompositionPlanner : public CompositionPlanner {
       const ICompositorDisplay* display,
       const std::vector<const HwcLayer*>& layers, size_t client_start,
       size_t client_size, bool use_cursor_plane);
+  static size_t GetMaxStackDepth(const ICompositorDisplay* display,
+                                 const std::vector<const HwcLayer*>& layers,
+                                 size_t client_start, size_t client_size);
+  static std::tuple<size_t, size_t> LimitStackedPlanes(
+      const ICompositorDisplay* display,
+      const std::vector<const HwcLayer*>& layers, size_t client_start,
+      size_t client_size, bool use_cursor_plane, size_t max_stacked);
 };
 
 }  // namespace android::drm_hwcomposer

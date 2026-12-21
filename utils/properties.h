@@ -31,17 +31,49 @@ class Properties {
   static auto IsPresentFenceNotReliable() -> bool;
   static auto InternalDisplayNames() -> std::string;
   static auto UseOverlayPlanes() -> bool;
+
+  /**
+   * Cursor planes are usually restricted in size, format or scaling
+   * capability. Devices whose cursor plane is a fully-featured window can opt
+   * in to use it as a regular overlay plane.
+   * Default: 0 (disabled).
+   */
+  static auto UseCursorPlaneAsOverlay() -> bool;
   static auto ScaleWithGpu() -> bool;
 
   /**
-   * Minimum layer display-frame width, in pixels, allowed onto a plane.
-   * Some SOCs (e.g. Exynos FIMD) scan a plane out with a fixed DMA burst
-   * length; once the visible width drops below a single burst, output can
-   * get corrupted or the DMA engine can take the display block down with
-   * it. Layers narrower than this fall back to client composition.
+   * Minimum layer display-frame width, in bytes of the buffer format, allowed
+   * onto a plane. Some SOCs (e.g. Exynos FIMD) scan a plane out with a fixed
+   * DMA burst length; once the visible width drops below a single burst,
+   * output can get corrupted or the DMA engine can take the display block
+   * down with it. Samsung's Exynos4 fb driver requires 128 bytes (32 pixels
+   * at 32bpp, 64 at 16bpp). Layers narrower than this fall back to client
+   * composition.
    * Default: 0 (disabled).
    */
-  static auto MinPlaneWidth() -> int;
+  static auto MinPlaneWidthBytes() -> int;
+
+  /**
+   * Minimum layer display-frame height, in lines, allowed onto a plane.
+   * The display frame is already clipped to the screen, so this also catches
+   * a layer that slides off the top or bottom edge and leaves only a few
+   * scanlines visible. Exynos FIMD can stop scanning out on such windows;
+   * Samsung's Exynos4 HWC keeps windows under 32x32 on the GPU.
+   * Layers shorter than this fall back to client composition.
+   * Default: 0 (disabled).
+   */
+  static auto MinPlaneHeightLines() -> int;
+
+  /**
+   * Maximum number of planes, counting the client target, allowed to cover
+   * any single display pixel. Scanout DMA fetches every enabled plane in a
+   * scanline whether or not it's occluded, so deep stacks can exceed the
+   * display bus throughput and underrun the display FIFO. Samsung's Exynos4
+   * HWC limits FIMD to 2. Layers are moved into the client range until the
+   * limit holds.
+   * Default: 0 (disabled).
+   */
+  static auto MaxStackedPlanes() -> int;
 
   /* SolidColor layers are scanned out from a filled buffer on a plane,
    * instead of always falling back to client composition. */

@@ -16,6 +16,10 @@
 
 #include "GenericCompositionPlanner.h"
 
+#include <drm/drm_fourcc.h>
+
+#include <algorithm>
+#include <cstdint>
 #include <tuple>
 #include <vector>
 
@@ -141,18 +145,56 @@ std::tuple<size_t, size_t> GenericCompositionPlanner::GetClientLayers(
     }
   }
 
-  return GetExtraClientRange(display, layers, client_start, client_size,
-                             use_cursor_plane);
+  std::tie(client_start, client_size) = GetExtraClientRange(display, layers,
+                                                            client_start,
+                                                            client_size,
+                                                            use_cursor_plane);
+
+  const int max_stacked = Properties::MaxStackedPlanes();
+  if (max_stacked > 0) {
+    std::tie(client_start, client_size) = LimitStackedPlanes(
+        display, layers, client_start, client_size, use_cursor_plane,
+        static_cast<size_t>(max_stacked));
+  }
+
+  return std::make_tuple(client_start, client_size);
+}
+
+/* Bytes per pixel as the scanout DMA fetches it. Layers without a buffer
+ * (solid colour) are scanned out from an XRGB8888 buffer. */
+static int ScanoutBytesPerPixel(const LayerData& layer_data) {
+  if (!layer_data.bi) {
+    return 4;
+  }
+
+  switch (layer_data.bi->format) {
+    case DRM_FORMAT_RGB565:
+    case DRM_FORMAT_BGR565:
+    case DRM_FORMAT_XRGB1555:
+    case DRM_FORMAT_XBGR1555:
+    case DRM_FORMAT_ARGB1555:
+    case DRM_FORMAT_ABGR1555:
+    case DRM_FORMAT_XRGB4444:
+    case DRM_FORMAT_ARGB4444:
+      return 2;
+    default:
+      return 4;
+  }
 }
 
 bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
                                               const HwcLayer* layer) {
-  const int min_plane_width = Properties::MinPlaneWidth();
-  if (min_plane_width > 0) {
-    const auto& i_rect = layer->GetLayerData().pi.display_frame.i_rect;
-    /* nullopt means the whole display, which is never narrower than the
-     * burst minimum. */
-    if (i_rect && i_rect->Width() < min_plane_width) {
+  const int min_plane_width_bytes = Properties::MinPlaneWidthBytes();
+  const int min_plane_height_lines = Properties::MinPlaneHeightLines();
+  if (min_plane_width_bytes > 0 || min_plane_height_lines > 0) {
+    const auto& layer_data = layer->GetLayerData();
+    const auto& i_rect = layer_data.pi.display_frame.i_rect;
+    /* nullopt means the whole display, which is never smaller than the
+     * minimum. */
+    if (i_rect &&
+        (i_rect->Width() * ScanoutBytesPerPixel(layer_data) <
+             min_plane_width_bytes ||
+         i_rect->Height() < min_plane_height_lines)) {
       return true;
     }
   }
@@ -272,6 +314,114 @@ std::tuple<size_t, size_t> GenericCompositionPlanner::GetExtraClientRange(
   }
 
   return std::make_tuple(client_start, client_size);
+}
+
+size_t GenericCompositionPlanner::GetMaxStackDepth(
+    const ICompositorDisplay* display,
+    const std::vector<const HwcLayer*>& layers, size_t client_start,
+    size_t client_size) {
+  const auto [width, height] = display->GetSize();
+  const IRect screen{.left = 0,
+                     .top = 0,
+                     .right = static_cast<int32_t>(width),
+                     .bottom = static_cast<int32_t>(height)};
+
+  std::vector<IRect> rects;
+  // The client target is scanned out as one full-screen plane.
+  if (client_size != 0) {
+    rects.push_back(screen);
+  }
+  for (size_t z_order = 0; z_order < layers.size(); ++z_order) {
+    if (z_order >= client_start && z_order < client_start + client_size) {
+      continue;
+    }
+    const auto& i_rect = layers[z_order]->GetLayerData().pi.display_frame.i_rect;
+    IRect rect = i_rect ? *i_rect : screen;
+    rect.left = std::max(rect.left, screen.left);
+    rect.top = std::max(rect.top, screen.top);
+    rect.right = std::min(rect.right, screen.right);
+    rect.bottom = std::min(rect.bottom, screen.bottom);
+    if (rect.left < rect.right && rect.top < rect.bottom) {
+      rects.push_back(rect);
+    }
+  }
+
+  // Split the screen at every rect edge; the depth is constant inside each
+  // cell of the resulting grid.
+  std::vector<int32_t> xs;
+  std::vector<int32_t> ys;
+  for (const auto& rect : rects) {
+    xs.push_back(rect.left);
+    xs.push_back(rect.right);
+    ys.push_back(rect.top);
+    ys.push_back(rect.bottom);
+  }
+  std::sort(xs.begin(), xs.end());
+  xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+  std::sort(ys.begin(), ys.end());
+  ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+
+  size_t max_depth = 0;
+  for (size_t i = 0; i + 1 < xs.size(); ++i) {
+    for (size_t j = 0; j + 1 < ys.size(); ++j) {
+      const size_t depth = std::count_if(
+          rects.begin(), rects.end(), [&](const IRect& rect) {
+            return rect.left <= xs[i] && xs[i] < rect.right &&
+                   rect.top <= ys[j] && ys[j] < rect.bottom;
+          });
+      max_depth = std::max(max_depth, depth);
+    }
+  }
+  return max_depth;
+}
+
+std::tuple<size_t, size_t> GenericCompositionPlanner::LimitStackedPlanes(
+    const ICompositorDisplay* display,
+    const std::vector<const HwcLayer*>& layers, size_t client_start,
+    size_t client_size, bool use_cursor_plane, size_t max_stacked) {
+  if (layers.empty() ||
+      GetMaxStackDepth(display, layers, client_start, client_size) <=
+          max_stacked) {
+    return std::make_tuple(client_start, client_size);
+  }
+
+  // As in GetExtraClientRange, the layer on the cursor plane stays out of the
+  // client range.
+  const size_t layers_size = use_cursor_plane ? layers.size() - 1
+                                              : layers.size();
+  const size_t client_end = client_start + client_size;
+
+  // Grow the client range one layer at a time. Among the ranges of the
+  // smallest size that satisfy the limit, pick the one with the fewest GPU
+  // pixops.
+  for (size_t size = client_size + 1; size <= layers_size; ++size) {
+    bool found = false;
+    size_t best_start = 0;
+    uint32_t best_pixops = UINT32_MAX;
+    for (size_t start = 0; start + size <= layers_size; ++start) {
+      // The new range must still cover the layers that were already client.
+      if (client_size != 0 &&
+          (start > client_start || start + size < client_end)) {
+        continue;
+      }
+      if (GetMaxStackDepth(display, layers, start, size) > max_stacked) {
+        continue;
+      }
+      const uint32_t pixops = CalcPixOps(layers, start, size);
+      if (!found || pixops < best_pixops) {
+        found = true;
+        best_start = start;
+        best_pixops = pixops;
+      }
+    }
+    if (found) {
+      return std::make_tuple(best_start, size);
+    }
+  }
+
+  // Not even full client composition fits, e.g. a limit of 1 with the cursor
+  // plane in use. Use the deepest client range available.
+  return std::make_tuple(size_t{0}, layers_size);
 }
 
 }  // namespace android::drm_hwcomposer

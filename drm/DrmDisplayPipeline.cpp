@@ -147,13 +147,16 @@ auto DrmDisplayPipeline::GetUsablePlanes() const -> UsablePlanes {
 
   for (const auto &plane : device->GetPlanes()) {
     if (plane->IsCrtcSupported(*crtc->Get())) {
+      const auto plane_type = plane->GetType();
       if (Properties::UseOverlayPlanes() &&
-          plane->GetType() == DRM_PLANE_TYPE_OVERLAY) {
+          (plane_type == DRM_PLANE_TYPE_OVERLAY ||
+           (plane_type == DRM_PLANE_TYPE_CURSOR &&
+            Properties::UseCursorPlaneAsOverlay()))) {
         auto op = plane->BindPipeline(this, true);
         if (op) {
           planes.emplace_back(op);
         }
-      } else if (plane->GetType() == DRM_PLANE_TYPE_CURSOR) {
+      } else if (plane_type == DRM_PLANE_TYPE_CURSOR) {
         if (cursor) {
           ALOGW(
               "Encountered multiple cursor planes for CRTC %d. Ignoring "

@@ -120,16 +120,38 @@ auto Properties::UseOverlayPlanes() -> bool {
   return (property_get_bool("ro.vendor.hwc.use_overlay_planes", 1) != 0);
 }
 
+auto Properties::UseCursorPlaneAsOverlay() -> bool {
+  return (property_get_bool("vendor.hwc.drm.use_cursor_plane", 0) != 0);
+}
+
 auto Properties::ScaleWithGpu() -> bool {
   return (property_get_bool("vendor.hwc.drm.scale_with_gpu", 0) != 0);
 }
 
-auto Properties::MinPlaneWidth() -> int {
-  return property_get_int32("vendor.hwc.drm.min_plane_width", 0);
+/* The following are queried per layer on every frame, so they are read once
+ * and cached. Changing them requires restarting the composer. */
+auto Properties::MinPlaneWidthBytes() -> int {
+  static const int
+      kValue = property_get_int32("vendor.hwc.drm.min_plane_width_bytes", 0);
+  return kValue;
+}
+
+auto Properties::MinPlaneHeightLines() -> int {
+  static const int
+      kValue = property_get_int32("vendor.hwc.drm.min_plane_height_lines", 0);
+  return kValue;
+}
+
+auto Properties::MaxStackedPlanes() -> int {
+  static const int
+      kValue = property_get_int32("vendor.hwc.drm.max_stacked_planes", 0);
+  return kValue;
 }
 
 auto Properties::UseSolidColorPlanes() -> bool {
-  return (property_get_bool("vendor.hwc.drm.solid_color_planes", 0) != 0);
+  static const bool
+      kValue = property_get_bool("vendor.hwc.drm.solid_color_planes", 0) != 0;
+  return kValue;
 }
 
 auto Properties::EnableVirtualDisplay() -> bool {
